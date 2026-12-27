@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cloud Storage - Azure</title>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #f0f4f8;
+            margin: 0;
+            padding: 30px;
+            color: #203040;
+        }
+
+        main {
+            max-width: 850px;
+            margin: auto;
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 20px #00000012;
+        }
+
+        h1 {
+            color: #0078d4;
+        }
+
+        input, button {
+            padding: 10px;
+            margin: 5px;
+            border-radius: 6px;
+            border: 1px solid #ccd5df;
+        }
+
+        button {
+            background: #0078d4;
+            color: white;
+            border: none;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #005fa3;
+        }
+
+        section {
+            padding: 15px 0;
+            border-bottom: 1px solid #ddd;
+        }
+
+        li {
+            padding: 12px;
+            margin-bottom: 8px;
+            background: #f0f4f8;
+            border-radius: 6px;
+        }
+    </style>
+</head>
+
+<body>
+    <main>
+        <h1>Azure Cloud Storage</h1>
+
+        <section>
+            <h2>Gestion des conteneurs</h2>
+
+            <label for="container">Conteneur :</label>
+            <input id="container" value="uploads">
+
+            <button id="create">Créer</button>
+            <button id="refresh">Lister les fichiers</button>
+        </section>
+
+        <section>
+            <h2>Importer un fichier</h2>
+
+            <input type="file" id="file">
+            <button id="upload">Importer</button>
+        </section>
+
+        <section>
+            <h2>Mes fichiers</h2>
+            <ul id="files"></ul>
+        </section>
+
+        <p id="status" role="status"></p>
+    </main>
+
+    <script>
+const containerName = () =>
+    document.getElementById("container").value.trim() || "uploads";
+
+const status = document.getElementById("status");
+
+function apiUrl(route, params = {}) {
+    return "/api/" + route + "?" + new URLSearchParams(params);
+}
+
+async function request(route, params, options = {}) {
+    const response = await fetch(apiUrl(route, params), options);
+    const data = await response.json();
+
+    if (!response.ok) {
+        throw new Error(data.erreur || "Une erreur est survenue");
+    }
+
+    return data;
+}
+
+function action(fn) {
+    return async () => {
+        try {
+            await fn();
+        } catch (err) {
+            status.textContent = err.message;
+        }
+    };
+}
+
+function button(label, fn) {
+    const btn = document.createElement("button");
+    btn.textContent = label;
+    btn.onclick = action(fn);
+    return btn;
+}
+
+// Lister les fichiers
+async function refresh() {
+    const container = containerName();
+    const data = await request("list", { container });
+    const list = document.getElementById("files");
+
+    list.replaceChildren();
+
+    for (const filename of data.fichiers) {
+        const item = document.createElement("li");
+        item.textContent = filename + " ";
+
+        item.append(button("Télécharger", () => {
+            window.location.href =
+                apiUrl("download", { container, filename });
+        }));
+
+        item.append(button("Supprimer", async () => {
+            if (!confirm("Supprimer " + filename + " ?")) return;
+
+            const result = await request(
+                "delete",
+                { container, filename },
+                { method: "DELETE" }
+            );
+
+            await refresh();
+            status.textContent = result.message;
+        }));
+
+        item.append(button("Lien SAS", async () => {
+            const result = await request("sas", { container, filename });
+
+            const link = document.createElement("a");
+            link.href = result.url;
+            link.textContent = "Ouvrir le lien temporaire";
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+
+            status.textContent = "Lien valide pendant 1 heure : ";
+            status.append(link);
+        }));
+
+        list.append(item);
+    }
+}
+
+// Créer un conteneur
+document.getElementById("create").onclick = action(async () => {
+    const result = await request(
+        "container",
+        { name: containerName() },
+        { method: "POST" }
+    );
+
+    await refresh();
+    status.textContent = result.message;
+});
+
+// Importer un fichier
+document.getElementById("upload").onclick = action(async () => {
+    const file = document.getElementById("file").files[0];
+
+    if (!file) {
+        status.textContent = "Veuillez sélectionner un fichier.";
+        return;
+    }
+
+    const form = new FormData();
+    form.append("file", file);
+
+    const result = await request(
+        "upload",
+        { container: containerName() },
+        { method: "POST", body: form }
+    );
+
+    await refresh();
+    status.textContent = result.message;
+});
+
+// Actualiser la liste
+document.getElementById("refresh").onclick = action(refresh);
+
+action(refresh)();       
+ 
+    </script>
+</body>
+</html>
